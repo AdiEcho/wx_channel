@@ -52,7 +52,8 @@ type BatchTask struct {
 	DecryptorPrefix string            `json:"decryptorPrefix,omitempty"` // 解密前缀（旧方式，前端传递）
 	PrefixLen       int               `json:"prefixLen,omitempty"`
 	FileFormat      string            `json:"fileFormat,omitempty"`
-	Status          string            `json:"status"` // pending, downloading, done, failed
+	ForceDownload   bool              `json:"forceDownload,omitempty"` // 原始视频大小校验不匹配时继续下载并解密
+	Status          string            `json:"status"`                  // pending, downloading, done, failed
 	Error           string            `json:"error,omitempty"`
 	Progress        float64           `json:"progress,omitempty"`
 	DownloadedMB    float64           `json:"downloadedMB,omitempty"`
@@ -244,6 +245,7 @@ func (h *BatchHandler) HandleBatchStart(Conn *SunnyNet.HttpConn) bool {
 	var req struct {
 		Videos          []BatchTask `json:"videos"`
 		ForceRedownload bool        `json:"forceRedownload"`
+		ForceDownload   bool        `json:"forceDownload"`
 		PageSource      string      `json:"pageSource,omitempty"` // 页面来源
 	}
 
@@ -333,6 +335,7 @@ func (h *BatchHandler) HandleBatchStart(Conn *SunnyNet.HttpConn) bool {
 			DecryptorPrefix: v.DecryptorPrefix,
 			PrefixLen:       v.PrefixLen,
 			FileFormat:      v.FileFormat,
+			ForceDownload:   v.ForceDownload || req.ForceDownload,
 			Status:          "pending",
 			// 保留额外字段
 			Duration:          v.Duration,
@@ -582,8 +585,10 @@ func (h *BatchHandler) downloadVideo(ctx context.Context, task *BatchTask, downl
 		maxRetries = 3
 	}
 	var lastErr error
+	attempts := 0
 
 	for retry := 0; retry < maxRetries; retry++ {
+		attempts = retry + 1
 		// 检查是否取消
 		select {
 		case <-ctx.Done():
@@ -624,14 +629,18 @@ func (h *BatchHandler) downloadVideo(ctx context.Context, task *BatchTask, downl
 		}
 
 		lastErr = err
-		utils.LogDownloadRetry(task.ID, task.Title, retry+1, maxRetries, err)
 		utils.Warn("⚠️ [批量下载] 下载失败 (尝试 %d/%d): %v", retry+1, maxRetries, err)
+		if errors.Is(err, errOriginalLowBitrate) {
+			utils.Warn("⚠️ [批量下载] 原始视频大小校验失败，不再重试: %v", err)
+			break
+		}
+		utils.LogDownloadRetry(task.ID, task.Title, retry+1, maxRetries, err)
 
 	}
 
 	// 记录最终失败的详细错误
-	utils.LogDownloadError(task.ID, task.Title, task.GetAuthor(), task.URL, lastErr, maxRetries)
-	return fmt.Errorf("下载失败（已重试 %d 次）: %v", maxRetries, lastErr)
+	utils.LogDownloadError(task.ID, task.Title, task.GetAuthor(), task.URL, lastErr, attempts)
+	return fmt.Errorf("下载失败（已尝试 %d 次）: %v", attempts, lastErr)
 }
 
 // downloadProgressCallback 持续更新任务进度，仅在进度跨区间时记录诊断。
@@ -791,11 +800,15 @@ func (h *BatchHandler) downloadVideoOnce(ctx context.Context, task *BatchTask, d
 		return "", fmt.Errorf("下载文件无效")
 	}
 
-	if err := validateOriginalDownloadSize(mode, task.Size, stat.Size()); err != nil {
-		h.cleanupTaskArtifacts(task.GopeedTaskID, actualPath, true)
-		task.GopeedTaskID = ""
-		task.TempPath = ""
-		return "", err
+	if err, ignored := validateOriginalDownloadSizeForRequest(mode, task.Size, stat.Size(), task.ForceDownload); err != nil {
+		if ignored {
+			utils.Warn("⚠️ [批量下载] 已启用强制下载，忽略原始视频大小校验: %v", err)
+		} else {
+			h.cleanupTaskArtifacts(task.GopeedTaskID, actualPath, true)
+			task.GopeedTaskID = ""
+			task.TempPath = ""
+			return "", err
+		}
 	}
 
 	// 解密逻辑（如果需要）
@@ -1269,14 +1282,23 @@ func (h *BatchHandler) HandleBatchResume(Conn *SunnyNet.HttpConn) bool {
 		return true
 	}
 
-	// 读取请求体获取 forceRedownload 参数
+	// 读取请求体获取 forceRedownload / forceDownload 参数
 	var req struct {
 		ForceRedownload bool `json:"forceRedownload"`
+		ForceDownload   bool `json:"forceDownload"`
 	}
 	if Conn.Request.Body != nil {
 		body, _ := io.ReadAll(Conn.Request.Body)
 		json.Unmarshal(body, &req)
 		Conn.Request.Body.Close()
+	}
+
+	if req.ForceDownload {
+		for i := range h.tasks {
+			if h.tasks[i].Status == "pending" {
+				h.tasks[i].ForceDownload = true
+			}
+		}
 	}
 
 	// 启动下载

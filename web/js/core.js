@@ -440,13 +440,13 @@ const ApiClient = {
     },
 
     // Batch Download
-    async startBatchDownload(videos, forceRedownload = false) {
+    async startBatchDownload(videos, forceRedownload = false, forceDownload = false) {
         const serviceUrl = ConnectionManager.getServiceUrl();
         const url = `${serviceUrl}/__wx_channels_api/batch_start`;
             const options = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ videos, forceRedownload })
+                body: JSON.stringify({ videos, forceRedownload, forceDownload })
             };
             const token = getLocalAuthToken();
             if (token) options.headers['X-Local-Auth'] = token;
@@ -499,13 +499,13 @@ const ApiClient = {
             const response = await fetch(url, options);
             return await response.json();
         },
-    async resumeBatchDownload(forceRedownload = false) {
+    async resumeBatchDownload(forceRedownload = false, forceDownload = false) {
         const serviceUrl = ConnectionManager.getServiceUrl();
         const url = `${serviceUrl}/__wx_channels_api/batch_resume`;
             const options = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ forceRedownload })
+                body: JSON.stringify({ forceRedownload, forceDownload })
             };
             const token = getLocalAuthToken();
             if (token) options.headers['X-Local-Auth'] = token;

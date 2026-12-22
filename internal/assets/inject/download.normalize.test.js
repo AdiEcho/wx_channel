@@ -252,6 +252,18 @@ async function main() {
     specific.url,
     'backend fallback should receive the normalized URL rather than profile.url',
   );
+  assertEqual(
+    backendRequest.forceDownload,
+    false,
+    'force download should default to disabled',
+  );
+
+  await sandbox.__wx_channels_download_via_backend__(profile, 'video', specific, { forceDownload: true });
+  assertEqual(
+    backendRequest.forceDownload,
+    true,
+    'force download option should reach the backend request',
+  );
 
   const backendRequests = [];
   sandbox.fetch = async function (url, options) {
@@ -279,6 +291,26 @@ async function main() {
     originalBackendRequest.fileFormat,
     'xWT111',
     'primary click should send the selected media spec to the backend',
+  );
+  assertEqual(
+    originalBackendRequest.forceDownload,
+    false,
+    'primary click should keep force download disabled by default',
+  );
+
+  sandbox.fetch = async function (url, options) {
+    backendRequests.push({ url, options });
+    return {
+      ok: true,
+      async json() { return { success: true }; },
+    };
+  };
+  await sandbox.__wx_channels_handle_click_download__(null, { forceDownload: true });
+  const forceBackendRequest = JSON.parse(backendRequests[backendRequests.length - 1].options.body);
+  assertEqual(
+    forceBackendRequest.forceDownload,
+    true,
+    'click download should forward the force download option to the backend',
   );
 
   for (const result of [{ success: true, started: true }, { success: true, skipped: true }, { success: true }]) {

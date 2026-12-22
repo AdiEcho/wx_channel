@@ -389,13 +389,13 @@
         },
 
         // Batch Download (existing API)
-        async startBatchDownload(videos, forceRedownload = false) {
+        async startBatchDownload(videos, forceRedownload = false, forceDownload = false) {
             const serviceUrl = ConnectionManager.getServiceUrl();
             const url = `${serviceUrl}/__wx_channels_api/batch_start`;
             const options = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ videos, forceRedownload })
+                body: JSON.stringify({ videos, forceRedownload, forceDownload })
             };
             const token = getLocalAuthToken();
             if (token) options.headers['X-Local-Auth'] = token;
@@ -3963,6 +3963,7 @@
     async function startBatchDownload() {
         const videoListText = document.getElementById('batchVideoList').value.trim();
         const forceRedownload = document.getElementById('forceRedownload').checked;
+        const forceDownload = document.getElementById('forceDownload')?.checked || false;
 
         if (!videoListText) {
             showMessage('请输入视频列表', 'error');
@@ -3985,7 +3986,7 @@
         }
 
         try {
-            const result = await ApiClient.startBatchDownload(videos, forceRedownload);
+            const result = await ApiClient.startBatchDownload(videos, forceRedownload, forceDownload);
             if (result.success) {
                 showMessage(`下载任务已提交，共 ${videos.length} 个视频`, 'success');
                 document.getElementById('batchProgressCard').style.display = 'block';

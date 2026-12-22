@@ -17,6 +17,7 @@ window.__wx_batch_download_manager__ = {
   isDownloading: false, // 是否正在下载
   stopSignal: false, // 取消下载信号
   forceRedownload: false, // 强制重新下载
+  forceDownload: false, // 强制下载（忽略原始视频大小校验）
   abortController: null, // 当前请求的 AbortController
 
   // 设置视频数据
@@ -225,6 +226,11 @@ function __show_batch_download_ui__(videos, title) {
     '<input type="checkbox" id="batch-force-redownload" style="margin-right:8px;cursor:pointer;" />' +
     '<span>强制重新下载</span>' +
     '</label>' +
+    // 强制下载选项（原始视频大小校验不匹配时仍继续下载并解密）
+    '<label style="display:flex;align-items:center;cursor:pointer;font-size:13px;color:#999;user-select:none;margin-top:8px;">' +
+    '<input type="checkbox" id="batch-force-download" style="margin-right:8px;cursor:pointer;" />' +
+    '<span>强制下载（忽略原始视频大小校验）</span>' +
+    '</label>' +
     '</div>' +
 
     // 次要操作区
@@ -306,6 +312,11 @@ function __show_batch_download_ui__(videos, title) {
     // 强制重新下载
     document.getElementById('batch-force-redownload').onchange = function () {
       __wx_batch_download_manager__.forceRedownload = this.checked;
+    };
+
+    // 强制下载（忽略原始视频大小校验）
+    document.getElementById('batch-force-download').onchange = function () {
+      __wx_batch_download_manager__.forceDownload = this.checked;
     };
 
     // 导出列表
@@ -978,7 +989,8 @@ async function __batch_download_selected__() {
       headers: __wx_channels_batch_api_headers__(),
       body: JSON.stringify({
         videos: batchVideos,
-        forceRedownload: __wx_batch_download_manager__.forceRedownload
+        forceRedownload: __wx_batch_download_manager__.forceRedownload,
+        forceDownload: __wx_batch_download_manager__.forceDownload
       })
     });
 

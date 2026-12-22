@@ -17,27 +17,28 @@ type mappedSearchCommand struct {
 }
 
 type mappedDownloadCommand struct {
-	VideoURL     string            `json:"videoUrl,omitempty"`
-	URL          string            `json:"url,omitempty"`
-	VideoID      string            `json:"videoId,omitempty"`
-	Title        string            `json:"title,omitempty"`
-	Author       string            `json:"author,omitempty"`
-	SourceURL    string            `json:"sourceUrl,omitempty"`
-	PageURL      string            `json:"pageUrl,omitempty"`
-	UserAgent    string            `json:"userAgent,omitempty"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	Key          string            `json:"key,omitempty"`
-	DecryptKey   string            `json:"decryptKey,omitempty"`
-	ForceSave    bool              `json:"forceSave,omitempty"`
-	Resolution   string            `json:"resolution,omitempty"`
-	Width        int               `json:"width,omitempty"`
-	Height       int               `json:"height,omitempty"`
-	FileFormat   string            `json:"fileFormat,omitempty"`
-	ExpectedSize int64             `json:"expectedSize,omitempty"`
-	LikeCount    int64             `json:"likeCount,omitempty"`
-	CommentCount int64             `json:"commentCount,omitempty"`
-	ForwardCount int64             `json:"forwardCount,omitempty"`
-	FavCount     int64             `json:"favCount,omitempty"`
+	VideoURL      string            `json:"videoUrl,omitempty"`
+	URL           string            `json:"url,omitempty"`
+	VideoID       string            `json:"videoId,omitempty"`
+	Title         string            `json:"title,omitempty"`
+	Author        string            `json:"author,omitempty"`
+	SourceURL     string            `json:"sourceUrl,omitempty"`
+	PageURL       string            `json:"pageUrl,omitempty"`
+	UserAgent     string            `json:"userAgent,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Key           string            `json:"key,omitempty"`
+	DecryptKey    string            `json:"decryptKey,omitempty"`
+	ForceSave     bool              `json:"forceSave,omitempty"`
+	ForceDownload bool              `json:"forceDownload,omitempty"`
+	Resolution    string            `json:"resolution,omitempty"`
+	Width         int               `json:"width,omitempty"`
+	Height        int               `json:"height,omitempty"`
+	FileFormat    string            `json:"fileFormat,omitempty"`
+	ExpectedSize  int64             `json:"expectedSize,omitempty"`
+	LikeCount     int64             `json:"likeCount,omitempty"`
+	CommentCount  int64             `json:"commentCount,omitempty"`
+	ForwardCount  int64             `json:"forwardCount,omitempty"`
+	FavCount      int64             `json:"favCount,omitempty"`
 }
 
 func mapCommandToAPICall(action string, data json.RawMessage) (json.RawMessage, bool, error) {
@@ -126,6 +127,9 @@ func normalizeDownloadCommand(req mappedDownloadCommand) map[string]interface{} 
 	}
 	if req.ForceSave {
 		body["forceSave"] = true
+	}
+	if req.ForceDownload {
+		body["forceDownload"] = true
 	}
 	if req.Resolution != "" {
 		body["resolution"] = req.Resolution

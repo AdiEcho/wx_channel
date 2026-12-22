@@ -442,9 +442,10 @@ function __wx_channels_normalize_batch_video_download__(profile) {
   return __wx_channels_normalize_video_download__(profile, spec);
 }
 
-async function __wx_channels_download_via_backend__(profile, filename, normalized) {
+async function __wx_channels_download_via_backend__(profile, filename, normalized, options) {
   var authorName = profile.nickname || (profile.contact && profile.contact.nickname) || '未知作者';
   var hasKey = !!(profile.key && profile.key.length > 0);
+  var forceDownload = !!(options && options.forceDownload);
   var expectedSize = normalized.mode === 'original'
     ? __wx_channels_get_expected_video_size__(profile)
     : 0;
@@ -462,6 +463,7 @@ async function __wx_channels_download_via_backend__(profile, filename, normalize
     },
     key: profile.key || '',
     forceSave: false,
+    forceDownload: forceDownload,
     resolution: normalized.resolution,
     width: normalized.width,
     height: normalized.height,
@@ -487,6 +489,9 @@ async function __wx_channels_download_via_backend__(profile, filename, normalize
     headers['X-Local-Auth'] = window.__WX_LOCAL_TOKEN__;
   }
 
+  if (forceDownload) {
+    __wx_log({ level: 'warn', msg: '⚠️ 已启用强制下载：原始视频大小不匹配时仍继续下载并解密' });
+  }
   __wx_log({ level: 'info', msg: '🚀 使用 Gopeed 后端下载: ' + filename.substring(0, 30) + '...' });
   var response = await fetch('/__wx_channels_api/download_video', {
     method: 'POST',
@@ -513,7 +518,8 @@ async function __wx_channels_download_via_backend__(profile, filename, normalize
 }
 
 // ==================== 点击下载处理 ====================
-async function __wx_channels_handle_click_download__(spec) {
+async function __wx_channels_handle_click_download__(spec, options) {
+  var downloadOptions = options || {};
   var profile = __wx_channels_store__.profile;
   if (!profile) {
     alert("检测不到视频，请将本工具更新到最新版");
@@ -561,7 +567,7 @@ async function __wx_channels_handle_click_download__(spec) {
   }
 
   try {
-    await __wx_channels_download_via_backend__(_profile, filename, normalized);
+    await __wx_channels_download_via_backend__(_profile, filename, normalized, downloadOptions);
   } catch (error) {
     __wx_log({ level: 'error', msg: '❌ 下载视频失败: ' + (error && error.message ? error.message : error) });
     alert('下载失败: ' + (error && error.message ? error.message : error));

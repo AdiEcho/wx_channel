@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/url"
 	"testing"
 )
@@ -321,5 +322,81 @@ func TestValidateOriginalDownloadSize(t *testing.T) {
 				t.Fatalf("validateOriginalDownloadSize() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestValidateOriginalDownloadSizeForRequestForceDownload(t *testing.T) {
+	t.Parallel()
+
+	const megabyte = int64(1024 * 1024)
+	tests := []struct {
+		name          string
+		mode          downloadVideoMode
+		expectedSize  int64
+		actualSize    int64
+		forceDownload bool
+		wantErr       bool
+		wantIgnored   bool
+	}{
+		{
+			name:          "mismatch blocks download without force",
+			mode:          downloadVideoModeOriginal,
+			expectedSize:  25 * megabyte,
+			actualSize:    6 * megabyte,
+			forceDownload: false,
+			wantErr:       true,
+			wantIgnored:   false,
+		},
+		{
+			name:          "mismatch is reported as ignored with force download",
+			mode:          downloadVideoModeOriginal,
+			expectedSize:  25 * megabyte,
+			actualSize:    6 * megabyte,
+			forceDownload: true,
+			wantErr:       true,
+			wantIgnored:   true,
+		},
+		{
+			name:          "matching size needs no override",
+			mode:          downloadVideoModeOriginal,
+			expectedSize:  25 * megabyte,
+			actualSize:    24 * megabyte,
+			forceDownload: false,
+			wantErr:       false,
+			wantIgnored:   false,
+		},
+		{
+			name:          "force download does not affect specific renditions",
+			mode:          downloadVideoModeSpecific,
+			expectedSize:  25 * megabyte,
+			actualSize:    6 * megabyte,
+			forceDownload: true,
+			wantErr:       false,
+			wantIgnored:   false,
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err, ignored := validateOriginalDownloadSizeForRequest(tt.mode, tt.expectedSize, tt.actualSize, tt.forceDownload)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateOriginalDownloadSizeForRequest() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if ignored != tt.wantIgnored {
+				t.Fatalf("validateOriginalDownloadSizeForRequest() ignored = %v, want %v", ignored, tt.wantIgnored)
+			}
+		})
+	}
+}
+
+func TestValidateOriginalDownloadSizeWrapsLowBitrateSentinel(t *testing.T) {
+	t.Parallel()
+
+	const megabyte = int64(1024 * 1024)
+	err := validateOriginalDownloadSize(downloadVideoModeOriginal, 25*megabyte, 6*megabyte)
+	if !errors.Is(err, errOriginalLowBitrate) {
+		t.Fatalf("validateOriginalDownloadSize() error = %v, want wrapped errOriginalLowBitrate", err)
 	}
 }

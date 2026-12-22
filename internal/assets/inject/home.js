@@ -709,6 +709,12 @@ function __show_home_download_options(profile) {
     html += '<div class="download-option" data-index="-1" style="padding:10px 16px;margin:8px 0;background:rgba(255,255,255,0.08);border-radius:6px;cursor:pointer;text-align:center;font-size:13px;">' + __wx_channels_primary_download_label__(profile) + '</div>';
   }
 
+  // 强制下载选项（原始视频大小校验不匹配时仍继续下载并解密）
+  html += '<label style="display:flex;align-items:center;gap:8px;padding:8px 4px;margin:4px 0 8px;font-size:12px;color:#999;cursor:pointer;user-select:none;">' +
+    '<input type="checkbox" id="wx-download-force" style="cursor:pointer;" />' +
+    '<span>强制下载（忽略原始视频大小校验）</span>' +
+    '</label>';
+
   // 封面下载
   html += '<div class="download-cover" style="padding:10px 16px;margin:8px 0;background:rgba(7,193,96,0.15);color:#07c160;border-radius:6px;cursor:pointer;text-align:center;font-size:13px;font-weight:500;">下载封面</div>';
   html += '<div class="export-raw-json" style="padding:10px 16px;margin:8px 0;background:rgba(255,255,255,0.08);border-radius:6px;cursor:pointer;text-align:center;font-size:13px;">导出原始JSON</div>';
@@ -750,14 +756,16 @@ function __show_home_download_options(profile) {
   }
 
   // 绑定事件
+  var forceDownloadCheckbox = menu.querySelector('#wx-download-force');
   menu.querySelectorAll('.download-option').forEach(function (el) {
     el.onmouseover = function () { this.style.background = 'rgba(255,255,255,0.15)'; };
     el.onmouseout = function () { this.style.background = 'rgba(255,255,255,0.08)'; };
     el.onclick = function () {
       var index = parseInt(this.getAttribute('data-index'));
       var spec = index >= 0 && profile.spec ? profile.spec[index] : null;
+      var forceDownload = !!(forceDownloadCheckbox && forceDownloadCheckbox.checked);
       closeMenu();
-      __wx_channels_handle_click_download__(spec);
+      __wx_channels_handle_click_download__(spec, { forceDownload: forceDownload });
     };
   });
 

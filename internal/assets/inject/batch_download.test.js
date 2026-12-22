@@ -212,9 +212,19 @@ test('batch API receives only selections in the active tab', async () => {
     favCount: 3,
     forwardCount: 4
   });
+  assert.equal(requests[0].forceDownload, false, 'force download should default to disabled');
   assert.equal(manager.isDownloading, false);
   manager.setActiveTab('live_replay');
   await sandbox.__batch_download_selected__();
   assert.deepEqual(ids(requests[1].videos), ['r1']);
   assert.equal(manager.isDownloading, false);
+});
+
+test('batch API forwards the force download option', async () => {
+  const { manager, sandbox, requests } = loadBatch();
+  manager.setVideos([video('v1')]);
+  manager.toggleSelect('v1', true);
+  manager.forceDownload = true;
+  await sandbox.__batch_download_selected__();
+  assert.equal(requests[0].forceDownload, true, 'force download option should reach batch_start');
 });

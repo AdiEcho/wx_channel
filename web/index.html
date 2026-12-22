@@ -127,6 +127,10 @@
                             <input type="checkbox" id="forceRedownload">
                             <span>强制重新下载（即使文件已存在）</span>
                         </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="forceDownload">
+                            <span>强制下载（原始视频大小校验不匹配时继续下载并解密）</span>
+                        </label>
                     </div>
 
                     <div class="button-group">
@@ -390,6 +394,7 @@
         async function startDownload() {
             const videoListText = document.getElementById('videoList').value.trim();
             const forceRedownload = document.getElementById('forceRedownload').checked;
+            const forceDownload = document.getElementById('forceDownload')?.checked || false;
             
             if (!videoListText) {
                 showMessage('请输入视频列表', 'error');
@@ -434,7 +439,8 @@
                     headers: headers,
                     body: JSON.stringify({
                         videos: videos,
-                        forceRedownload: forceRedownload
+                        forceRedownload: forceRedownload,
+                        forceDownload: forceDownload
                     })
                 });
                 

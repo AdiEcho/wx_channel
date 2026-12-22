@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,13 +53,14 @@ type DownloadVideoRequest struct {
 	SourceURL         string            `json:"sourceUrl"`
 	UserAgent         string            `json:"userAgent"`
 	Headers           map[string]string `json:"headers"`
-	Key               string            `json:"key"`          // 解密key（可选）
-	ForceSave         bool              `json:"forceSave"`    // 是否强制保存（即使文件已存在）
-	Resolution        string            `json:"resolution"`   // 分辨率字符串（如 "1080x1920" 或 "1080p"）
-	Width             int               `json:"width"`        // 视频宽度（可选）
-	Height            int               `json:"height"`       // 视频高度（可选）
-	FileFormat        string            `json:"fileFormat"`   // 文件格式（如 "hd", "sd" 等）
-	ExpectedSize      int64             `json:"expectedSize"` // 原始视频大小提示（字节，可选）
+	Key               string            `json:"key"`           // 解密key（可选）
+	ForceSave         bool              `json:"forceSave"`     // 是否强制保存（即使文件已存在）
+	Resolution        string            `json:"resolution"`    // 分辨率字符串（如 "1080x1920" 或 "1080p"）
+	Width             int               `json:"width"`         // 视频宽度（可选）
+	Height            int               `json:"height"`        // 视频高度（可选）
+	FileFormat        string            `json:"fileFormat"`    // 文件格式（如 "hd", "sd" 等）
+	ExpectedSize      int64             `json:"expectedSize"`  // 原始视频大小提示（字节，可选）
+	ForceDownload     bool              `json:"forceDownload"` // 是否在原始视频大小校验不匹配时继续下载并解密
 	LikeCount         int64             `json:"likeCount"`
 	CommentCount      int64             `json:"commentCount"`
 	ForwardCount      int64             `json:"forwardCount"`
@@ -215,6 +217,10 @@ func downloadConnectionCountFromMode(base int, mode downloadVideoMode) int {
 	return ResolveDownloadConnections(mode, base)
 }
 
+// errOriginalLowBitrate marks an original-video response whose size is far
+// below the source-size hint. Batch downloads treat it as non-retryable.
+var errOriginalLowBitrate = errors.New("原始视频疑似低码率流")
+
 // validateOriginalDownloadSize rejects a lower-quality rendition returned for
 // an original-video request. The source hint is approximate, so the same 80%
 // tolerance used by the page-session downloader is intentional.
@@ -223,10 +229,20 @@ func validateOriginalDownloadSize(mode downloadVideoMode, expectedSize, actualSi
 		return nil
 	}
 	if actualSize < expectedSize && expectedSize-actualSize > expectedSize/5 {
-		return fmt.Errorf("原始视频疑似低码率流: 期望 %.2f MB，实际 %.2f MB",
+		return fmt.Errorf("%w: 期望 %.2f MB，实际 %.2f MB（如需继续，请在下载选项中勾选“强制下载”）", errOriginalLowBitrate,
 			float64(expectedSize)/(1024*1024), float64(actualSize)/(1024*1024))
 	}
 	return nil
+}
+
+// validateOriginalDownloadSizeForRequest applies the original-size guard and
+// reports whether a mismatch was bypassed by forceDownload.
+func validateOriginalDownloadSizeForRequest(mode downloadVideoMode, expectedSize, actualSize int64, forceDownload bool) (err error, ignored bool) {
+	err = validateOriginalDownloadSize(mode, expectedSize, actualSize)
+	if err == nil || !forceDownload {
+		return err, false
+	}
+	return err, true
 }
 
 func (h *UploadHandler) downloadWithHeaders(ctx context.Context, url, targetPath string, headers map[string]string, onProgress func(progress float64, downloaded int64, total int64)) error {
@@ -1589,17 +1605,21 @@ func (h *UploadHandler) HandleDownloadVideo(Conn *SunnyNet.HttpConn) bool {
 			return
 		}
 
-		if err := validateOriginalDownloadSize(mode, req.ExpectedSize, stat.Size()); err != nil {
-			utils.Error("❌ [视频下载] 下载大小校验失败: %v", err)
-			_ = os.Remove(actualPath)
-			if h.wsHub != nil {
-				h.wsHub.BroadcastCommand("download_failed", map[string]interface{}{
-					"videoId": req.VideoID,
-					"title":   req.Title,
-					"error":   err.Error(),
-				})
+		if err, ignored := validateOriginalDownloadSizeForRequest(mode, req.ExpectedSize, stat.Size(), req.ForceDownload); err != nil {
+			if ignored {
+				utils.Warn("⚠️ [视频下载] 已启用强制下载，忽略原始视频大小校验: %v", err)
+			} else {
+				utils.Error("❌ [视频下载] 下载大小校验失败: %v", err)
+				_ = os.Remove(actualPath)
+				if h.wsHub != nil {
+					h.wsHub.BroadcastCommand("download_failed", map[string]interface{}{
+						"videoId": req.VideoID,
+						"title":   req.Title,
+						"error":   err.Error(),
+					})
+				}
+				return
 			}
-			return
 		}
 
 		if needDecrypt {

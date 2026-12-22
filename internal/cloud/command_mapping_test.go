@@ -111,6 +111,21 @@ func TestMapCommandToAPICallDownloadVideoPreservesExpectedSize(t *testing.T) {
 	}
 }
 
+func TestMapCommandToAPICallDownloadVideoPreservesForceDownload(t *testing.T) {
+	raw, mapped, err := mapCommandToAPICall("download_video", json.RawMessage(`{"videoUrl":"https://cdn.example.com/video.mp4","forceDownload":true}`))
+	if err != nil {
+		t.Fatalf("mapCommandToAPICall: %v", err)
+	}
+	if !mapped {
+		t.Fatalf("mapped = false, want true")
+	}
+
+	payload := decodeMappedPayload(t, raw)
+	if got := payload.Body["forceDownload"]; got != true {
+		t.Fatalf("forceDownload = %#v, want true", got)
+	}
+}
+
 func TestMapCommandToAPICallUnknownAction(t *testing.T) {
 	raw, mapped, err := mapCommandToAPICall("api_call", json.RawMessage(`{"key":"key:channels:feed_profile"}`))
 	if err != nil {
