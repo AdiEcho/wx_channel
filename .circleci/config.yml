@@ -1,0 +1,157 @@
+version: 2.1
+
+# CircleCI 构建配置
+# - test-js / test-go：与 GitHub Actions 保持一致的前置校验
+# - build-windows：在 Linux 容器中使用 MinGW-w64 交叉编译 Windows 三个版本并打包
+# - 构建产物位于 dist/，在 CircleCI 对应 Job 的 Artifacts 页签下载
+
+parameters:
+  goproxy:
+    type: string
+    default: "https://goproxy.cn,https://proxy.golang.org,direct"
+
+jobs:
+  test-js:
+    docker:
+      - image: cimg/node:24
+    steps:
+      - checkout
+      - run:
+          name: Run JavaScript tests
+          command: node --test internal/assets/inject/*.test.js web/js/*.test.js
+
+  test-go:
+    docker:
+      - image: cimg/go:1.24
+    environment:
+      CGO_ENABLED: "1"
+      CC: gcc
+      GOTOOLCHAIN: local
+      GOFLAGS: "-tags=zombiezen_sqlite"
+      # go-libutp 早于 C23，需要固定 C 标准
+      CGO_CFLAGS: "-O2 -g -std=gnu11"
+      GOPROXY: << pipeline.parameters.goproxy >>
+    steps:
+      - checkout
+      - run:
+          name: Install C compiler
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+            - go-mod-v1-
+      - run:
+          name: Download Go modules
+          command: go mod download
+      - save_cache:
+          key: go-mod-v1-{{ checksum "go.sum" }}
+          paths:
+            - ~/go/pkg/mod
+      - run:
+          name: Build (Linux)
+          command: go build -mod=readonly ./...
+      - run:
+          name: Test (Linux)
+          command: go test -mod=readonly ./...
+
+  build-windows:
+    docker:
+      - image: cimg/go:1.24
+    environment:
+      CGO_ENABLED: "1"
+      GOOS: windows
+      GOARCH: amd64
+      CC: x86_64-w64-mingw32-gcc
+      CXX: x86_64-w64-mingw32-g++
+      GOTOOLCHAIN: local
+      GOFLAGS: "-tags=zombiezen_sqlite"
+      CGO_CFLAGS: "-O2 -g -std=gnu11"
+      GOPROXY: << pipeline.parameters.goproxy >>
+    steps:
+      - checkout
+      - run:
+          name: Install MinGW-w64 cross compiler
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 zip
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+            - go-mod-v1-
+      - run:
+          name: Download Go modules
+          command: go mod download
+      - save_cache:
+          key: go-mod-v1-{{ checksum "go.sum" }}
+          paths:
+            - ~/go/pkg/mod
+      - run:
+          name: Build Windows variants and release packages
+          command: |
+            set -euo pipefail
+
+            VERSION="$(sed -nE 's/^const Current = "([^"]+)".*/\1/p' internal/version/version.go | head -n 1)"
+            if [ -z "$VERSION" ]; then
+              echo "Failed to read version from internal/version/version.go" >&2
+              exit 1
+            fi
+            echo "Building wx_channel v${VERSION}"
+
+            mkdir -p dist
+            DIST_DIR="$(pwd)/dist"
+
+            cp internal/config/config.go /tmp/config.go.orig
+            trap 'cp /tmp/config.go.orig internal/config/config.go' EXIT
+
+            set_default() {
+              local key="$1" value="$2"
+              sed -i -E "s/(viper\.SetDefault\(\"${key}\", )(true|false)(\))/\1${value}\3/" internal/config/config.go
+            }
+
+            package_variant() {
+              local exe_name="$1" zip_name="$2"
+              local pkg_dir
+              pkg_dir="$(mktemp -d)"
+              cp README.md config.yaml.example config.yaml.full \
+                mcp.json.example mcp.codex.toml.example mcp.dsh.yaml.example "$pkg_dir/"
+              mkdir -p "$pkg_dir/.agents/skills"
+              for skill in wechat-channel-insight wechat-channel-video-analysis; do
+                if [ -d ".agents/skills/${skill}" ]; then
+                  cp -R ".agents/skills/${skill}" "$pkg_dir/.agents/skills/"
+                fi
+              done
+              cp -R web "$pkg_dir/web"
+              cp "dist/${exe_name}" "$pkg_dir/${exe_name}"
+              rm -f "dist/${zip_name}"
+              (cd "$pkg_dir" && zip -qr "${DIST_DIR}/${zip_name}" .)
+              rm -rf "$pkg_dir"
+            }
+
+            build_variant() {
+              local label="$1" cloud="$2" radar="$3" auto_open="$4" exe_name="$5" zip_name="$6"
+              echo "==> ${label} (cloud_enabled=${cloud}, radar_enabled=${radar}, auto_open_channels=${auto_open})"
+              set_default cloud_enabled "$cloud"
+              set_default radar_enabled "$radar"
+              set_default auto_open_channels "$auto_open"
+              go build -mod=readonly -ldflags="-s -w -extldflags '-static'" -o "dist/${exe_name}" .
+              package_variant "$exe_name" "$zip_name"
+            }
+
+            build_variant "standard" false false false "wx_channel.exe" "wx_channel_v${VERSION}.zip"
+            build_variant "cloud" true false true "wx_channel_cloud.exe" "wx_channel_cloud_v${VERSION}.zip"
+            build_variant "radar" false true false "wx_channel_radar.exe" "wx_channel_radar_v${VERSION}.zip"
+
+            (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+            ls -lh dist
+      - store_artifacts:
+          path: dist
+          destination: wx_channel-windows
+
+workflows:
+  build-and-test:
+    jobs:
+      - test-js
+      - test-go
+      - build-windows
