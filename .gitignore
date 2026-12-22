@@ -17,6 +17,7 @@ logs/
 .codex-cache/
 .tmp_runtime/
 tools/python/
+.omc/
 # ==================== 压缩文件 ====================
 # 所有压缩文件
 *.zip
